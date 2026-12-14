@@ -290,6 +290,7 @@ class BazosHunterPipeline:
             model=config.groq_model,
             mock_mode=config.mock_mode,
         )
+        self.notifier.groq_evaluator = self.groq
 
         # Aktualizovat strategie pro aktivní cíle
         active_targets = self.targets_manager.get_active_targets()
@@ -343,7 +344,9 @@ class BazosHunterPipeline:
             mock_mode=config.mock_mode,
         )
 
+        self.notifier.groq_evaluator = self.groq
         self.notifier.test_connection()
+        self.notifier.start_callback_polling()
 
         # Příprava strategií pro aktivní cíle
         active_targets = self.targets_manager.get_active_targets()

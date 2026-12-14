@@ -7,11 +7,13 @@ ENV PYTHONUNBUFFERED=1
 ENV DATA_DIR=/app/data
 ENV WEB_HOST=0.0.0.0
 ENV WEB_PORT=5050
+ENV TZ=Europe/Prague
 
-# Install security updates and curl for healthchecks
+# Install security updates, tzdata, and curl for healthchecks
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Set working directory inside container
@@ -20,6 +22,9 @@ WORKDIR /app
 # Install Python dependencies first for caching layers
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Install Playwright browser runtime for Chromium in the container
+RUN python -m playwright install --with-deps chromium
 
 # Copy application source code
 COPY . /app

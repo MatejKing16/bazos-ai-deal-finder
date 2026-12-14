@@ -5,12 +5,18 @@ services:
       dockerfile: Dockerfile
     container_name: bazos_hunter
     restart: unless-stopped
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    environment:
+      - TZ=Europe/Prague
     ports:
       - "5050:5050"
     env_file:
       - .env
     volumes:
       - ./data:/app/data
+      - ./.env:/app/.env
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:5050/api/status || exit 1"]
       interval: 30s

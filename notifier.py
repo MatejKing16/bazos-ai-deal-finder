@@ -5,8 +5,12 @@ Zajišťuje odesílání strukturovaných zpráv o výhodných inzerátech přes
 
 import html
 import logging
+import threading
+import time
 from typing import Dict, Any, List, Optional
 import requests
+
+from config import config
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +22,11 @@ class TelegramNotifier:
         self.bot_token = (bot_token or "").strip()
         self.chat_id = (chat_id or "").strip()
         self.api_base = f"https://api.telegram.org/bot{self.bot_token}"
+        self.groq_evaluator = None
+        self.pending_drafts: Dict[str, str] = {}
+        self.pending_offer_urls: Dict[str, str] = {}
+        self._polling_thread: Optional[threading.Thread] = None
+        self._stop_polling = threading.Event()
 
         # Detekce platných přihlašovacích údajů
         self.is_configured = bool(
@@ -32,6 +41,144 @@ class TelegramNotifier:
                 "TelegramNotifier: Chybí TELEGRAM_BOT_TOKEN nebo TELEGRAM_CHAT_ID. "
                 "Notifikace se budou simulovaně vypisovat do konzole."
             )
+
+    def build_inline_keyboard(self, rows: List[List[Dict[str, str]]]) -> Dict[str, Any]:
+        """Vytvoří reply_markup pro Telegram inline keyboard."""
+        return {"inline_keyboard": rows}
+
+    def get_updates(self, offset: int = 0, timeout: int = 10) -> List[Dict[str, Any]]:
+        """Načte poslední Telegram updates pro callback polling."""
+        if not self.is_configured:
+            return []
+
+        try:
+            resp = requests.get(
+                f"{self.api_base}/getUpdates",
+                params={"offset": offset, "timeout": timeout, "allowed_updates": ["callback_query"]},
+                timeout=timeout + 5,
+            )
+            data = resp.json()
+            if not data.get("ok"):
+                logger.warning(f"Telegram getUpdates selhalo: {data.get('description')}")
+                return []
+            return data.get("result", [])
+        except Exception as exc:
+            logger.warning(f"Telegram getUpdates error: {exc}")
+            return []
+
+    def answer_callback_query(self, callback_id: str, text: str = "", show_alert: bool = False) -> bool:
+        """Odpoví na Telegram callback query."""
+        if not self.is_configured or not callback_id:
+            return False
+        try:
+            resp = requests.post(
+                f"{self.api_base}/answerCallbackQuery",
+                json={"callback_query_id": callback_id, "text": text, "show_alert": show_alert},
+                timeout=10,
+            )
+            return resp.json().get("ok", False)
+        except Exception as exc:
+            logger.warning(f"Telegram callback answer failed: {exc}")
+            return False
+
+    def start_callback_polling(self, interval_seconds: float = 2.0) -> None:
+        """Spouští jednoduchý polling callback queries v pozadí."""
+        if not self.is_configured or self._polling_thread and self._polling_thread.is_alive():
+            return
+
+        self._stop_polling.clear()
+
+        def _worker() -> None:
+            offset = 0
+            while not self._stop_polling.is_set():
+                try:
+                    updates = self.get_updates(offset=offset)
+                    for update in updates:
+                        update_id = update.get("update_id")
+                        if update_id is not None:
+                            offset = max(offset, int(update_id) + 1)
+                        self.handle_callback_query(update)
+                except Exception as exc:
+                    logger.warning(f"Telegram callback polling failed: {exc}")
+                time.sleep(interval_seconds)
+
+        self._polling_thread = threading.Thread(target=_worker, daemon=True, name="TelegramCallbackPoller")
+        self._polling_thread.start()
+
+    def stop_callback_polling(self) -> None:
+        """Zastaví polling callback query."""
+        self._stop_polling.set()
+
+    def handle_callback_query(self, update: Dict[str, Any]) -> bool:
+        """Zpracuje Telegram callback query pro draft a potvrzení odeslání."""
+        callback = update.get("callback_query")
+        if not callback:
+            return False
+
+        callback_data = str(callback.get("data", ""))
+        callback_id = str(callback.get("id", ""))
+        message = callback.get("message", {})
+        chat_id = message.get("chat", {}).get("id")
+        message_id = message.get("message_id")
+        if not callback_data:
+            return False
+
+        if callback_data.startswith("draft:"):
+            ad_id = callback_data.split(":", 1)[1]
+            if not ad_id:
+                return False
+            draft = self.pending_drafts.get(ad_id)
+            if not draft and self.groq_evaluator:
+                try:
+                    from scraper import BazosScraper
+                    ad_url = self.pending_offer_urls.get(ad_id, "")
+                    ad_title = callback.get("message", {}).get("text", "")
+                    ad_title = ad_title.split("\n", 1)[0].replace("🎯", "").strip() or "inzerát"
+                    draft = self.groq_evaluator.generate_negotiation_draft(ad_title, "Cena dle inzerátu", ad_url)
+                except Exception as exc:
+                    logger.warning(f"Draft generation from callback failed: {exc}")
+                    draft = "Dobrý den, zajímá mě tento inzerát. Prosím, napište mi prosím více informací o stavu a případných závadách. Pokud bude vše v pořádku, rád bych se domluvil na mírně nižší ceně."
+            if not draft:
+                draft = "Dobrý den, zajímá mě tento inzerát. Prosím, napište mi více informací o stavu a případných vadách. Pokud bude vše v pořádku, rád bych se domluvil na mírně nižší ceně."
+            self.pending_drafts[ad_id] = draft
+            self.answer_callback_query(callback_id, "Návrh zprávy byl připraven.")
+            reply_text = (
+                "🤝 <b>Navržená zpráva pro prodejce</b>\n\n"
+                f"{html.escape(draft)}\n\n"
+                "Pokud je text v pořádku, potvrďte odeslání."
+            )
+            keyboard = self.build_inline_keyboard([
+                [
+                    {"text": "✅ Odeslat prodejci", "callback_data": f"send_offer:{ad_id}"},
+                    {"text": "❌ Zrušit", "callback_data": f"cancel:{ad_id}"},
+                ]
+            ])
+            self.send_message(reply_text, parse_mode="HTML", reply_markup=keyboard)
+            return True
+
+        if callback_data.startswith("send_offer:"):
+            ad_id = callback_data.split(":", 1)[1]
+            draft = self.pending_drafts.get(ad_id, "")
+            url = self.pending_offer_urls.get(ad_id, "")
+            if not draft or not url:
+                self.answer_callback_query(callback_id, "Chybí data pro odeslání.", show_alert=True)
+                return False
+
+            from scraper import submit_bazos_contact_form
+            success = submit_bazos_contact_form(url, draft)
+            if success:
+                self.answer_callback_query(callback_id, "Zpráva byla odeslána prodejci.")
+                self.send_message("✅ <b>Kontakt s prodejcem byl úspěšně odeslán.</b>", parse_mode="HTML")
+            else:
+                self.answer_callback_query(callback_id, "Odeslání se nezdařilo. Zkuste to znovu.", show_alert=True)
+                self.send_message("⚠️ <b>Odeslání zprávy se nezdařilo.</b> Zkontrolujte URL inzerátu nebo formulář na Bazoš.cz.", parse_mode="HTML")
+            return True
+
+        if callback_data.startswith("cancel:"):
+            self.answer_callback_query(callback_id, "Zrušeno.")
+            return True
+
+        return False
 
     def test_connection(self) -> bool:
         """Ověří spojení s Telegram Bot API pomocí metody getMe."""
@@ -51,14 +198,13 @@ class TelegramNotifier:
             logger.error(f"Chyba při testování Telegram spojení: {e}")
             return False
 
-    def send_message(self, text: str, parse_mode: str = "HTML") -> bool:
+    def send_message(self, text: str, parse_mode: str = "HTML", reply_markup: Optional[Dict[str, Any]] = None) -> bool:
         """Odešle textovou zprávu (HTML nebo plain text) do zadaného Telegram chatu."""
         if not self.is_configured:
             logger.info(f"\n[SIMULACE TELEGRAM ZPRÁVY]\n{text}\n{'-'*50}")
             return True
 
         url = f"{self.api_base}/sendMessage"
-        # Omezení délky zprávy v Telegramu je 4096 znaků
         safe_text = text if len(text) <= 4000 else text[:3990] + "\n\n<i>[Zkráceno]</i>"
         payload = {
             "chat_id": self.chat_id,
@@ -66,6 +212,8 @@ class TelegramNotifier:
             "parse_mode": parse_mode,
             "disable_web_page_preview": False,
         }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
 
         try:
             resp = requests.post(url, json=payload, timeout=15)
@@ -122,11 +270,26 @@ class TelegramNotifier:
         )
 
         image_url = ad.get("image_url")
+        ad_id = str(ad.get("id") or "")
+        if ad_id:
+            self.pending_offer_urls[ad_id] = str(ad.get("url") or "")
+            if self.groq_evaluator:
+                try:
+                    self.pending_drafts[ad_id] = self.groq_evaluator.generate_negotiation_draft(
+                        ad.get("title", "inzerát"),
+                        ad.get("price_str", ad.get("price", "")),
+                        ad.get("description", ""),
+                    )
+                except Exception as exc:
+                    logger.warning(f"Negotiation draft generation failed for alert {ad_id}: {exc}")
+
+        keyboard = self.build_inline_keyboard([
+            [{"text": "🤝 Vygenerovat zprávu", "callback_data": f"draft:{ad_id}"}] if ad_id else []
+        ]) if ad_id else None
 
         # Pokus o odeslání s fotografií
         if self.is_configured and image_url and image_url.startswith("http"):
             send_photo_url = f"{self.api_base}/sendPhoto"
-            # Omezení popisku fotky v Telegramu je 1024 znaků
             photo_caption = caption if len(caption) <= 1000 else caption[:995] + "..."
             payload = {
                 "chat_id": self.chat_id,
@@ -134,6 +297,8 @@ class TelegramNotifier:
                 "caption": photo_caption,
                 "parse_mode": "HTML",
             }
+            if keyboard is not None:
+                payload["reply_markup"] = keyboard
             try:
                 resp = requests.post(send_photo_url, json=payload, timeout=15)
                 data = resp.json()
@@ -149,7 +314,7 @@ class TelegramNotifier:
                 logger.warning(f"sendPhoto vyvolalo výjimku: {e}. Přepínám na sendMessage...")
 
         # Záložní odeslání textové zprávy
-        return self.send_message(caption)
+        return self.send_message(caption, reply_markup=keyboard)
 
     def send_startup_notification(
         self,

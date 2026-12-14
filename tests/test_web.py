@@ -10,6 +10,7 @@ import pytest
 from config import Config, update_env_file
 from main import SeenAdsManager
 from notifier import TelegramNotifier
+from targets_manager import TargetManager
 from web import app
 
 
@@ -38,6 +39,30 @@ def test_web_status_endpoint(test_client):
     assert "stats" in data
     assert "server_ips" in data
     assert "web_port" in data
+
+
+def test_web_add_target_refreshes_live_pipeline_without_restart(monkeypatch, tmp_path):
+    targets_file = tmp_path / "targets.json"
+    stale_pipeline = type("Pipeline", (), {})()
+    stale_pipeline.targets_manager = TargetManager(targets_file, default_query="starý dotaz")
+    stale_pipeline.groq = None
+
+    fresh_tm = TargetManager(targets_file, default_query="nový dotaz")
+    monkeypatch.setattr("web.get_pipeline_instance", lambda: stale_pipeline)
+    monkeypatch.setattr("web.get_targets_manager", lambda: fresh_tm)
+
+    payload = {
+        "name": "Nový live cíl",
+        "query": "Hledám nové Bluetooth sluchátka",
+        "min_price": 1000,
+        "max_price": 5000,
+        "score_threshold": 7,
+        "is_active": True,
+    }
+
+    res = app.test_client().post("/api/targets", json=payload)
+    assert res.status_code == 200
+    assert any(t["name"] == "Nový live cíl" for t in stale_pipeline.targets_manager.get_all_targets())
 
 
 def test_web_top_deals_endpoint(test_client):

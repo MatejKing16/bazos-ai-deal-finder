@@ -187,6 +187,58 @@ class GroqEvaluator:
         logger.info(f"Aktivních vylučovacích slov/frází: {len(strategy['excluded_keywords'])}")
         return strategy
 
+    def generate_negotiation_draft(self, ad_title: str, ad_price: Any, ad_text: str) -> str:
+        """Vygeneruje krátkou, zdvořilou českou zprávu pro komunikaci s prodejcem."""
+        if self.mock_mode:
+            title = (ad_title or "inzerát").strip() or "inzerát"
+            price = str(ad_price).strip() if ad_price else "v uvedené ceně"
+            return (
+                f"Dobrý den, zajímá mě {title}. Zajímalo by mě, zda jsou u inzerátu nějaké skryté vady nebo poškození. "
+                f"Přemýšlím o koupi za {price}, pokud je vše v pořádku, rád bych se domluvil na mírně nižší ceně."
+            )
+
+        system_prompt = (
+            "Jsi profesionální český prodavač a zároveň zodpovědný kupující. "
+            "Napiš krátkou, zdvořilou, přátelskou zprávu pro prodejce inzerátu na Bazoš.cz. "
+            "Zpráva musí být max. 3 věty, mluvit v češtině, být přirozená a neagresivní. "
+            "Zajímají tě skryté vady, servisní historie, stav, poškození a cena. "
+            "Přidej mírnou cenovou nabídku, ale ne agresivně. "
+            "Napiš pouze text zprávy bez markdownu a bez seznamu."
+        )
+
+        user_content = (
+            f"Název inzerátu: {ad_title}\n"
+            f"Cena: {ad_price}\n"
+            f"Popis inzerátu: {ad_text[:1200]}\n"
+            "Napiš dopis pro prodejce v češtině."
+        )
+
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_content},
+        ]
+
+        logger.info("Generuji návrh vyjednávací zprávy přes Groq API...")
+        try:
+            raw_response = self._call_with_retry(messages, temperature=0.3)
+            draft = (raw_response or "").strip()
+            if not draft:
+                return "Dobrý den, zajímá mě tento inzerát. Bylo by možné doplnit informace o stavu a případných vadách? Rád bych si domluvil i mírně nižší cenu za předpokladu, že vše bude v pořádku."
+            cleaned = self._extract_json(raw_response) if isinstance(raw_response, str) else raw_response
+            if isinstance(cleaned, dict):
+                draft = str(cleaned.get("message") or cleaned.get("draft") or draft)
+            draft = re.sub(r"^\s*['\"`]+|['\"`]+\s*$", "", draft)
+            draft = draft.strip()
+            if len(draft.split()) > 55:
+                draft = " ".join(draft.split()[:55])
+            return draft
+        except Exception as exc:
+            logger.warning(f"Groq draft generation failed: {exc}. Using fallback draft.")
+            return (
+                f"Dobrý den, zajímá mě {ad_title}. Bylo by možné doplnit informace o stavu a případných vadách? "
+                f"Rád bych se na ceně {ad_price} domluvil mírně níže, pokud je vše v pořádku."
+            )
+
     def evaluate_ad(self, ad: Dict[str, Any], user_query: str) -> Dict[str, Any]:
         """
         Sémanticky vyhodnotí jeden inzerát vůči požadavkům uživatele pomocí Groq LLM.

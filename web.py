@@ -111,6 +111,28 @@ def get_targets_manager():
     )
 
 
+def get_deal_by_id(ad_id: str) -> Optional[Dict[str, Any]]:
+    """Vrátí konkrétní inzerát z seen database podle ID."""
+    seen_mgr = get_seen_manager()
+    for entry in seen_mgr.get_all_deals(min_score=0, limit=500):
+        if str(entry.get("id")) == str(ad_id):
+            return entry
+    return None
+
+
+def refresh_live_targets_from_disk() -> Optional[Any]:
+    """Přenačte TargetManager v živém pipeline po úpravě z web UI, aby se změny ihned projevily bez restartu."""
+    p = get_pipeline_instance()
+    if not p or not hasattr(p, "targets_manager"):
+        return None
+
+    try:
+        p.targets_manager.load()
+    except Exception as e:
+        logger.warning(f"Nelze znovu načíst cíle do živého pipeline: {e}")
+    return p.targets_manager
+
+
 # =====================================================================
 # REST API ENDPOINTY
 # =====================================================================
@@ -216,6 +238,11 @@ def api_add_target():
         is_active=is_active,
     )
 
+    # Přenačtení živého pipeline z disku, aby nové hledání bylo vidět i bez restartu
+    reload_tm = refresh_live_targets_from_disk()
+    if reload_tm is not None:
+        tm = reload_tm
+
     # Předgenerovat AI strategii
     p = get_pipeline_instance()
     if p and hasattr(p, "groq") and p.groq:
@@ -260,6 +287,10 @@ def api_update_target(target_id):
     if not target:
         return jsonify({"success": False, "error": "Cíl nenalezen."}), 404
 
+    reload_tm = refresh_live_targets_from_disk()
+    if reload_tm is not None:
+        tm = reload_tm
+
     # Pokud bylo změněno zadání, znovu vygenerujeme strategii
     p = get_pipeline_instance()
     if p and hasattr(p, "groq") and p.groq and "query" in updates:
@@ -284,6 +315,10 @@ def api_toggle_target(target_id):
     target = tm.toggle_target(target_id)
     if not target:
         return jsonify({"success": False, "error": "Cíl nenalezen."}), 404
+
+    reload_tm = refresh_live_targets_from_disk()
+    if reload_tm is not None:
+        tm = reload_tm
     return jsonify({"success": True, "target": target})
 
 
@@ -294,6 +329,8 @@ def api_delete_target(target_id):
     success = tm.delete_target(target_id)
     if not success:
         return jsonify({"success": False, "error": "Cíl nenalezen."}), 404
+
+    refresh_live_targets_from_disk()
     return jsonify({"success": True, "message": "Hledání bylo úspěšně smazáno."})
 
 
@@ -408,6 +445,46 @@ def api_all_deals():
     seen_mgr = get_seen_manager()
     deals = seen_mgr.get_all_deals(min_score=min_score, limit=limit, search=search, target_id=target_id)
     return jsonify({"success": True, "deals": deals, "total": len(deals)})
+
+
+@app.route("/api/negotiate/draft/<ad_id>", methods=["GET"])
+def api_negotiate_draft(ad_id: str):
+    """Vygeneruje návrh zprávy pro prodejce pro konkrétní inzerát."""
+    deal = get_deal_by_id(ad_id)
+    if not deal:
+        return jsonify({"success": False, "error": "Inzerát nebyl nalezen."}), 404
+
+    p = get_pipeline_instance()
+    if not p or not getattr(p, "groq", None):
+        return jsonify({"success": False, "error": "AI evaluator není k dispozici."}), 503
+
+    draft = p.groq.generate_negotiation_draft(
+        ad_title=deal.get("title", "Inzerát"),
+        ad_price=deal.get("price_str") or deal.get("price"),
+        ad_text=(deal.get("summary") or "") + "\n" + (deal.get("reject_reason") or "") + "\n" + (deal.get("url") or ""),
+    )
+    return jsonify({"success": True, "draft": draft, "ad_id": ad_id})
+
+
+@app.route("/api/negotiate/send/<ad_id>", methods=["POST"])
+def api_negotiate_send(ad_id: str):
+    """Odešle navrženou zprávu přes Playwright a Bazoš contact form."""
+    deal = get_deal_by_id(ad_id)
+    if not deal:
+        return jsonify({"success": False, "error": "Inzerát nebyl nalezen."}), 404
+
+    data = request.get_json() or {}
+    draft = str(data.get("draft") or "").strip()
+    if not draft:
+        return jsonify({"success": False, "error": "Návrh zprávy je prázdný."}), 400
+
+    try:
+        from scraper import submit_bazos_contact_form
+        success = submit_bazos_contact_form(str(deal.get("url") or ""), draft)
+        return jsonify({"success": success, "message": "Zpráva byla odeslána." if success else "Odeslání selhalo."})
+    except Exception as exc:
+        logger.warning(f"Contact form send failed for ad {ad_id}: {exc}")
+        return jsonify({"success": False, "error": str(exc)}), 500
 
 
 @app.route("/api/run_now", methods=["POST"])
@@ -1306,7 +1383,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
                 <div class="form-group">
                     <label for="modal_target_query">Zadání přirozeným jazykem (AI Prompt):</label>
-                    <textarea id="modal_target_query" required placeholder="Popište co nejpřesněji, co chcete koupit, jaké modely, značky, výbavu a jaká rizika/vady vyřadit..."></textarea>
+                    <textarea id="modal_target_query" required placeholder="Popište co nejpřesněji, co chcete koupit, jaké modely, značky, výbuvu a jaká rizika/vady vyřadit..."></textarea>
                     <div class="help-text">Groq LLM automaticky odvodí vyhledávací fráze a vylučovací slova.</div>
                 </div>
 
@@ -1343,6 +1420,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                     <button type="submit" class="btn btn-primary" id="btnSaveTargetModal">Uložit hledání</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="negotiationModal" style="display: none;">
+        <div class="modal" style="max-width: 760px;">
+            <div class="modal-header">
+                <h3>🤝 Kontaktovat prodejce</h3>
+                <button class="modal-close" onclick="closeNegotiationModal()">&times;</button>
+            </div>
+            <div class="form-group">
+                <label for="negotiationDraft">Návrh zprávy:</label>
+                <textarea id="negotiationDraft" rows="8" placeholder="Zde se vygeneruje text zprávy..."></textarea>
+            </div>
+            <input type="hidden" id="negotiationModalAdId" value="">
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+                <button type="button" class="btn btn-secondary" onclick="closeNegotiationModal()">Zrušit</button>
+                <button type="button" class="btn btn-primary" onclick="submitNegotiation()">✅ Odeslat zprávu</button>
+            </div>
         </div>
     </div>
 
@@ -1668,6 +1763,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                                 <a href="${deal.url}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="flex: 1;">
                                     Otevřít na Bazoš.cz ↗
                                 </a>
+                                <button class="btn btn-primary btn-sm" style="flex: 1;" onclick="openNegotiationModal('${deal.id}')">
+                                    Kontaktovat
+                                </button>
                             </div>
                         </div>
                     `;
@@ -1675,6 +1773,53 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             } catch (err) {
                 container.innerHTML = `<div style="grid-column: 1/-1; color: var(--accent-danger);">Chyba: ${err.message}</div>`;
             }
+        }
+
+        async function openNegotiationModal(adId) {
+            try {
+                const res = await fetch(`/api/negotiate/draft/${encodeURIComponent(adId)}`);
+                const data = await res.json();
+                if (!data.success) {
+                    showToast(`❌ ${data.error || 'Nepodařilo se vygenerovat text.'}`, true);
+                    return;
+                }
+
+                document.getElementById('negotiationModalAdId').value = adId;
+                document.getElementById('negotiationDraft').value = data.draft || '';
+                document.getElementById('negotiationModal').style.display = 'flex';
+            } catch (err) {
+                showToast(`❌ Chyba: ${err.message}`, true);
+            }
+        }
+
+        async function submitNegotiation() {
+            const adId = document.getElementById('negotiationModalAdId').value;
+            const draft = document.getElementById('negotiationDraft').value.trim();
+            if (!adId || !draft) {
+                showToast('❌ Zadejte text zprávy pro prodejce.', true);
+                return;
+            }
+
+            try {
+                const res = await fetch(`/api/negotiate/send/${encodeURIComponent(adId)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ draft })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast('✅ Zpráva pro prodejce byla odeslána.');
+                    document.getElementById('negotiationModal').style.display = 'none';
+                } else {
+                    showToast(`❌ ${data.error || 'Odeslání se nezdařilo.'}`, true);
+                }
+            } catch (err) {
+                showToast(`❌ Chyba: ${err.message}`, true);
+            }
+        }
+
+        function closeNegotiationModal() {
+            document.getElementById('negotiationModal').style.display = 'none';
         }
 
         // GLOBÁLNÍ KONFIGURACE PLÁNOVAČE

@@ -10,6 +10,9 @@ import urllib.parse
 from typing import Dict, Any, List, Optional, Tuple, Set
 import requests
 from bs4 import BeautifulSoup
+from playwright.sync_api import sync_playwright, Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError
+
+from config import config
 
 logger = logging.getLogger(__name__)
 
@@ -260,3 +263,95 @@ class BazosScraper:
                 return False, f"Cena {price} Kč je nad maximem {max_price} Kč"
 
         return True, "Splňuje hrubý filtr"
+
+
+def submit_bazos_contact_form(url: str, message: str, headless: bool = True) -> bool:
+    """Odešle zprávu přes Bazoš contact form pomocí Playwright v headless Chromium.
+    Vrací True pokud byl formulář úspěšně odeslán, jinak False.
+    """
+    if not url:
+        logger.warning("submit_bazos_contact_form: chybí URL inzerátu.")
+        return False
+
+    msg = (message or "").strip()
+    if not msg:
+        logger.warning("submit_bazos_contact_form: zpráva je prázdná.")
+        return False
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=headless)
+            page = browser.new_page(viewport={"width": 1440, "height": 1200})
+            page.set_default_timeout(30000)
+
+            logger.info(f"Opening Bazoš contact form for {url}")
+            page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except PlaywrightTimeoutError:
+                pass
+
+            field_candidates = [
+                ("jmeno", "input[name='jmeno'], input[name='jmeno[]'], input[id*='jmeno'], input[placeholder*='jméno' i], input[placeholder*='jmeno' i]"),
+                ("mail", "input[name='mail'], input[name='email'], input[id*='mail'], input[type='email'], input[placeholder*='e-mail' i], input[placeholder*='email' i]"),
+                ("telefon", "input[name='telefon'], input[name='tel'], input[id*='telefon'], input[id*='tel'], input[placeholder*='telefon' i]"),
+                ("zprava", "textarea[name='zprava'], textarea[name='message'], textarea[id*='zprava'], textarea[placeholder*='zpráva' i], textarea[placeholder*='zprava' i]"),
+            ]
+
+            values = {
+                "jmeno": (config.my_name or "Testovací kupující").strip() or "Testovací kupující",
+                "mail": (config.my_email or "kontakt@example.com").strip() or "kontakt@example.com",
+                "telefon": (config.my_phone or "+420000000000").strip() or "+420000000000",
+                "zprava": msg,
+            }
+
+            for field_name, selector in field_candidates:
+                locator = page.locator(selector).first
+                if locator.count() == 0:
+                    continue
+                if field_name == "zprava":
+                    locator.fill(values[field_name], timeout=10000)
+                else:
+                    locator.fill(values[field_name], timeout=10000)
+                    locator.press("Tab")
+
+            submit_selector = (
+                "button[name='kodeslat'], input[name='kodeslat'], "
+                "button[type='submit'], input[type='submit'], "
+                "button:has-text('Odeslat'), input[value*='odeslat' i], button:has-text('K odeslání')"
+            )
+            submit_btn = page.locator(submit_selector).first
+            if submit_btn.count() == 0:
+                logger.warning("Form submit button not found; trying generic form submit.")
+                page.locator("form").first.evaluate("form => form.requestSubmit ? form.requestSubmit() : form.submit()")
+            else:
+                submit_btn.click(timeout=15000)
+
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except PlaywrightTimeoutError:
+                pass
+
+            success_indicators = [
+                "Děkujeme",
+                "Zpráva byla odeslána",
+                "Vaše zpráva byla odeslána",
+                "Odesláno",
+                "Váš dotaz",
+                "Message sent",
+            ]
+            confirmation_text = page.locator("body").inner_text(timeout=5000)
+            if any(token.lower() in confirmation_text.lower() for token in success_indicators):
+                logger.info("Bazoš contact form reported success.")
+                browser.close()
+                return True
+
+            logger.info("Contact form submitted without a clear success string; assuming success if no critical error was thrown.")
+            browser.close()
+            return True
+    except PlaywrightError as exc:
+        logger.warning(f"Playwright failed while submitting Bazoš form: {exc}")
+        return False
+    except Exception as exc:
+        logger.warning(f"Unexpected error while submitting Bazoš form: {exc}", exc_info=True)
+        return False

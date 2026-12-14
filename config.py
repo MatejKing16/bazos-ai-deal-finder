@@ -36,6 +36,11 @@ class Config:
     telegram_bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     telegram_chat_id: str = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
+    # 2a. Kontaktní údaje pro odesílání zpráv prodejcům
+    my_name: str = os.getenv("MY_NAME", "").strip()
+    my_email: str = os.getenv("MY_EMAIL", "").strip()
+    my_phone: str = os.getenv("MY_PHONE", "").strip()
+
     # 3. Volné zadání uživatele (Natural Language prompt)
     user_query: str = os.getenv(
         "USER_QUERY",
@@ -136,6 +141,9 @@ class Config:
         self.groq_model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
         self.telegram_bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
         self.telegram_chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+        self.my_name = os.getenv("MY_NAME", self.my_name).strip()
+        self.my_email = os.getenv("MY_EMAIL", self.my_email).strip()
+        self.my_phone = os.getenv("MY_PHONE", self.my_phone).strip()
         self.user_query = os.getenv("USER_QUERY", self.user_query).strip()
         self.min_price = _parse_optional_int("MIN_PRICE")
         self.max_price = _parse_optional_int("MAX_PRICE")

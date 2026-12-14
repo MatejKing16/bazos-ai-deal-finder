@@ -1,10 +1,19 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
+
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
 
-export PYTHONPATH="/home/frezator/github/Bazar-scraper-ai:/home/frezator/snap/antigravity-cli/common/local/lib/python3.14/dist-packages"
-export PYTHONUNBUFFERED=1
+if [[ -x "$DIR/.venv/bin/python" ]]; then
+  PYTHON_BIN="$DIR/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="$(command -v python3)"
+else
+  echo "[run.sh] Python 3 nebyl nalezen v systému. Nainstalujte python3 a závislosti z requirements.txt." >&2
+  exit 1
+fi
 
-exec /snap/core26/current/lib64/ld-linux-x86-64.so.2 \
-    --library-path "/snap/core26/current/usr/lib/x86_64-linux-gnu:/snap/antigravity-cli/23/usr/lib:/snap/antigravity-cli/23/usr/lib/x86_64-linux-gnu" \
-    /snap/antigravity-cli/23/usr/bin/python3 main.py "$@"
+export PYTHONUNBUFFERED=1
+export PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}"
+
+exec "$PYTHON_BIN" main.py "$@"
