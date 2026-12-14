@@ -2,41 +2,172 @@
   {
     "id": "target_default",
     "name": "3D tiskárny (Výchozí)",
-    "query": "Levná 3D tiskárna pro účely dalšího prodeje (resell). Hledám velmi podhodnocené nabídky oblíbených modelů. Preferované značky a modely: Creality (Ender 3, Ender 3 V2, Ender 5), Prusa (Mini, MK2, MK3), Anycubic, Elegoo, Bambu Lab (A1 Mini). Stav: plně funkční, zánovní, nebo s drobnou, velmi levně opravitelnou závadou (např. ucpaná tryska, chybějící podložka). Klíčová slova k preferování: 'nevhodný dárek', 'stěhování', 'překáží', 'rychlé jednání sleva', 'nevyužitá'. Vyřaď: nabídky s cenou odpovídající běžné tržní hodnotě, tiskárny po těžké havárii, chybějící základní desky a silně modifikované 'bastly', které se špatně prodávají.",
-    "min_price": 500,
-    "max_price": 4500,
-    "score_threshold": 8,
+    "query": "Hledaný výraz: 3D tiskárna OR tiskárna (případně specifikovat značku, pokud hledáš konkrétní)\n\nKlíčová slova / Filtrované fráze (alespoň jedna z nich):\nnevhodný dárek, stěhování, překáží, rychlé jednání, sleva, nevyužitá, nevhodný dar, nevhodný vánoční dárek\n\nPreferované značky a modely (Whitelist):\n\nBambu Lab: A1 Mini\n\nPrusa: Mini, MK2, MK3, MK3S, MK3S+\n\nCreality: Ender 3, Ender 3 V2, Ender 5\n\nOstatní ověřené značky: Anycubic, Elegoo\n\nNegativní filtr / Co okamžitě zahodit (Blacklist):\ndily, na díly, bez desky, bez zákl. desky, vyhořelá, po havárii, nefunkční základní deska, bastl, upravená, vlastní výroba\n\nChceš tuhle logiku rovnou upravit do Python skriptu (např. pro svůj Bazoš scraper), abys měl automatické vyhodnocování podhodnocených nabídek?",
+    "min_price": 300,
+    "max_price": 10000,
+    "score_threshold": 9,
     "is_active": true,
     "created_at": "2026-10-23T19:06:42.867401+00:00",
-    "last_scraped_at": null,
+    "last_scraped_at": "2026-12-14T08:54:13.239224+00:00",
     "strategy": {
       "search_queries": [
-        "ender 3",
-        "prusa mini",
-        "bambu lab a1 mini"
+        "3d tiskárna",
+        "bambu lab a1 mini",
+        "prusa mk3",
+        "creality ender 3"
       ],
       "excluded_keywords": [
-        "poptávám",
-        "prasklý",
-        "blokovaný",
+        "bez zákl. desky",
         "bastl",
-        "sháním",
-        "na díly",
-        "poškozený",
+        "poptávám",
         "chybí",
-        "chybějící základní deska",
+        "prasklý",
+        "vlastní výroba",
+        "na díly",
+        "bez desky",
+        "vyhořelá",
+        "dily",
+        "blokovaný",
         "koupím",
+        "na součástky",
+        "upravená",
         "vada",
-        "silně modifikovaná",
         "nefunkční",
         "vadný",
+        "po havárii",
+        "vyměním",
+        "poškozený",
+        "sháním"
+      ],
+      "min_price": 300,
+      "max_price": 10000,
+      "explanation": "Strategie kombinuje široký dotaz '3d tiskárna' s cílenými dotazy na konkrétní populární modely (Bambu Lab, Prusa, Creality) pro maximalizaci pokrytí. Vylučovací slova zahrnují standardní inzeráty na prodej i specifické negativní filtry (poškození, díly, upravené stroje) uvedené v zadání. Ceny nejsou specifikovány, proto jsou null."
+    }
+  },
+  {
+    "id": "target_1792832882642",
+    "name": "Garmin a trackery spánku (HRV, bez předplatného)",
+    "query": "Hledám chytré hodinky nebo prsteny zaměřené na přesné měření fází spánku, HRV a regenerace bez nutnosti platit měsíční předplatné. Zajímám se primárně o modely: Garmin Forerunner 165, Forerunner 255, Venu 3, Vivosmart 5, Amazfit Balance a chytré prsteny Ultrahuman Ring Air nebo RingConn. Zcela vyřaď nabídky na Oura Ring (vyžaduje předplatné), Apple Watch, samotné náhradní řemínky, nabíječky a ochranná skla. Dále ignoruj inzeráty s rozbitým displejem, poškrábaným optickým senzorem, zablokovaná zařízení nebo nefunkční kusy na náhradní díly. Upřednostni kompletní balení od uživatelů, kteří přechází na jiný model a prodávají pod tržní cenou.",
+    "min_price": 500,
+    "max_price": 5500,
+    "score_threshold": 9,
+    "is_active": true,
+    "created_at": "2026-10-24T09:08:02.642828+00:00",
+    "last_scraped_at": "2026-12-14T08:54:20.852597+00:00",
+    "strategy": {
+      "search_queries": [
+        "garmin forerunner 165",
+        "garmin venu 3",
+        "amazfit balance",
+        "ultrahuman ring air"
+      ],
+      "excluded_keywords": [
+        "řemínek",
+        "poptávám",
+        "chybí",
+        "poškrábaný",
+        "prasklý",
+        "na díly",
+        "blokovaný",
+        "rozbitý",
+        "koupím",
         "na součástky",
-        "havárie",
-        "vyměním"
+        "vada",
+        "oura",
+        "nefunkční",
+        "vadný",
+        "zablokovaný",
+        "sklo",
+        "apple watch",
+        "vyměním",
+        "poškozený",
+        "sháním",
+        "nabíječka"
       ],
       "min_price": 500,
-      "max_price": 4500,
-      "explanation": "Strategie se zaměřuje na vyhledávání konkrétních, oblíbených modelů (Creality, Prusa, Bambu Lab), které mají vysokou poptávku na trhu s ojetým zbožím. Protože uživatel hledá 'velmi podhodnocené' nabídky a neuvádí pevný rozpočet, cenové filtry nejsou nastaveny, aby se neztratily extrémně levné kousky. Vylučovací slova cílí na nefunkční stroje, díly a silné modifikace, které by snížily hodnotu při dalším prodeji. Klíčová slova pro preferenci (jako 'stěhování' nebo 'nevhodný dárek') nelze přímo zadat do vyhledávače Bazoše jako filtr, ale slouží jako vodítko pro rychlou identifikaci potenciálně levných nabídek v výsledcích."
+      "max_price": 5500,
+      "explanation": "Strategie se zaměřuje na konkrétní modely Garmin, Amazfit a Ultrahuman, které splňují požadavek na měření spánku bez předplatného. Dotazy jsou rozděleny pro lepší pokrytí trhu. Vyloučeny jsou Oura Ring, Apple Watch a příslušenství (řemínky, skla). Dále jsou filtrovány nefunkční kusy a inzeráty na prodej dílů. Ceny nejsou omezeny, aby se nezamezilo nalezení kvalitních nabídek pod tržní cenou."
+    }
+  },
+  {
+    "id": "target_1793104637622",
+    "name": "Levný tablet na VŠ (s perem)",
+    "query": "Hledám spolehlivý tablet na vysokou školu primárně pro psaní poznámek a úpravu PDF dokumentů. Zajímají mě konkrétně modely Apple iPad 9. generace, iPad 10. generace nebo Samsung Galaxy Tab S6 Lite (2022/2024), Tab S7 FE či Tab S9 FE. Zásadní podmínkou je funkční podpora aktivního stylusu (Apple Pencil nebo S Pen). Upřednostni inzeráty, kde je stylus rovnou součástí balení. Zcela vyřaď inzeráty s prasklým displejem, nefunkční dotykovou vrstvou, blokovaným iCloud/Google účtem nebo se zničenou baterií. Ignoruj také prodeje samotného příslušenství (jen obaly, jen tužky).",
+    "min_price": 1000,
+    "max_price": 5500,
+    "score_threshold": null,
+    "is_active": true,
+    "created_at": "2026-10-27T12:37:17.622788+00:00",
+    "last_scraped_at": "2026-12-14T08:56:44.584811+00:00",
+    "strategy": {
+      "search_queries": [
+        "ipad 9",
+        "ipad 10",
+        "galaxy tab s6 lite",
+        "galaxy tab s9 fe"
+      ],
+      "excluded_keywords": [
+        "koupím",
+        "prasklý",
+        "na součástky",
+        "příslušenství",
+        "vada",
+        "jen tužka",
+        "jen obal",
+        "vyměním",
+        "poškozený",
+        "na díly",
+        "poptávám",
+        "baterie",
+        "sháním",
+        "nefunkční",
+        "vadný",
+        "chybí",
+        "icloud",
+        "blokovaný"
+      ],
+      "min_price": 1000,
+      "max_price": 5500,
+      "explanation": "Strategie se zaměřuje na konkrétní požadované modely (iPad 9/10, Tab S6 Lite, Tab S9 FE) pomocí krátkých dotazů optimalizovaných pro vyhledávač. Vylučovací slova cílí na nefunkční zařízení (praskliny, blokování účtů), nevhodné nabídky (koupím, vyměním) a inzeráty pouze s příslušenstvím, aby se zajistila pouze kompletní funkční tablety."
+    }
+  },
+  {
+    "id": "target_1793272438691",
+    "name": "Bezdrátová ANC sluchátka",
+    "query": "Hledám bezdrátová náhlavní sluchátka přes uši (over-ear / velká spojená sluchátka) s aktivním potlačením hluku (ANC). Značka mi není striktně určena, ideálně ověřené modely s dobrým poměrem cena/výkon (např. Anker Soundcore Life Q20i, Q30, Q45, Sony WH-CH720N apod.). Požaduji plně funkční stav, bezdrátové připojení přes Bluetooth a dobrou výdrž baterie. Vyřaď poškozené, nefunkční kusy nebo sluchátka bez ANC.",
+    "min_price": 200,
+    "max_price": 2000,
+    "score_threshold": null,
+    "is_active": true,
+    "created_at": "2026-10-29T11:13:58.691702+00:00",
+    "last_scraped_at": "2026-12-14T08:56:50.341131+00:00",
+    "strategy": {
+      "search_queries": [
+        "soundcore q45",
+        "sony wh-ch720n",
+        "sluchátka anc"
+      ],
+      "excluded_keywords": [
+        "koupím",
+        "prasklý",
+        "in-ear",
+        "na součástky",
+        "vada",
+        "vyměním",
+        "náušnice",
+        "na díly",
+        "poptávám",
+        "poškozený",
+        "sháním",
+        "nefunkční",
+        "vadný",
+        "chybí",
+        "blokovaný",
+        "bez anc"
+      ],
+      "min_price": 200,
+      "max_price": 2000,
+      "explanation": "Strategie kombinuje cílené vyhledávání konkrétních, cenově dostupných modelů s ANC (Soundcore Q45, Sony WH-CH720N) s obecnějším dotazem 'sluchátka anc' pro zachycení dalších nabídek. Vylučovací slova eliminují inzeráty na prodej, poškozené kusy, sluchátka bez funkce ANC a nesprávný typ (in-ear/náušnice)."
     }
   }
 ]
